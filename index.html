@@ -253,6 +253,7 @@ window.addEventListener('unhandledrejection', e => {
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RGBELoader } from './vendor/jsm/loaders/RGBELoader.js';
 
 /* ============================================================
  * 坐标约定：所有布局数据用导览图像素坐标 (0..1280, 0..640)，
@@ -409,6 +410,30 @@ const skyDome = new THREE.Mesh(new THREE.SphereGeometry(2200, 32, 20), skyMat);
 skyDome.frustumCulled = false; skyDome.renderOrder = -10;
 scene.add(skyDome);
 
+// 实拍 HDR 全景天空球：采样 .hdr equirect，近地平线渐变混入雾色，再走 ACES + sRGB
+const hdrSkyMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMap: { value: null },
+    uExposure: { value: 1.0 },
+    uFog: { value: new THREE.Color(0x9aadbe) },
+    uFade: { value: 0.12 },
+  },
+  vertexShader: SKY_VS,
+  fragmentShader: `
+    uniform sampler2D uMap; uniform float uExposure; uniform vec3 uFog; uniform float uFade;
+    varying vec3 vDir;
+    void main(){
+      vec3 d = normalize(vDir);
+      vec2 uv = vec2(atan(d.z, d.x) * 0.15915494309189535 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183098861837907 + 0.5);
+      vec3 col = texture2D(uMap, uv).rgb * uExposure;
+      col = mix(uFog, col, smoothstep(-0.01, uFade, d.y));
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  side: THREE.BackSide, depthWrite: false, fog: false,
+});
+
 function makeEnvFromSky(st) {
   const pm = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
@@ -431,35 +456,62 @@ function makeEnvFromSky(st) {
 const ENV = { day: makeEnvFromSky(SKY_STATES.day), night: makeEnvFromSky(SKY_STATES.night) };
 scene.environment = ENV.day;
 
-/* ---------- 实拍天空全景（LDR equirect JPG）+ PMREM；未加载/失败时回退程序化天空 ---------- */
+/* ---------- 实拍天空全景（HDR equirect .hdr）+ PMREM；未加载/失败时回退程序化天空 ---------- */
 const SKY_TEX = { day: null, night: null };
 const SKY_ENV = { day: null, night: null };
 let skyIsNight = false;
+// HDR 全景由 Poly Haven 统一曝光过，夜空原图亮度接近白天；按状态缩放线性辐亮度
+const SKY_HDR = {
+  day:   { url: 'assets/sky/day.hdr',   exposure: 0.75, env: 0.75, fade: 0.10 },
+  night: { url: 'assets/sky/night.hdr', exposure: 0.12, env: 0.04, fade: 0.18 },
+};
 function applySkyTextured() {
   const key = skyIsNight ? 'night' : 'day';
   if (SKY_TEX[key]) {
-    scene.background = SKY_TEX[key];
+    hdrSkyMat.uniforms.uMap.value = SKY_TEX[key];
+    hdrSkyMat.uniforms.uExposure.value = SKY_HDR[key].exposure;
+    hdrSkyMat.uniforms.uFog.value.setHex(skyIsNight ? 0x1a2238 : 0x9aadbe);
+    hdrSkyMat.uniforms.uFade.value = SKY_HDR[key].fade;
+    skyDome.material = hdrSkyMat;
     scene.environment = SKY_ENV[key];
-    skyDome.visible = false;
   } else {
-    scene.background = null;
+    skyDome.material = skyMat;
     scene.environment = ENV[key];
-    skyDome.visible = true;
   }
+  scene.background = null;
+  skyDome.visible = true;
 }
-const skyLoader = new THREE.TextureLoader();
+function makeEnvFromHDR(tex, exposure) {
+  const envScene = new THREE.Scene();
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: tex }, uExposure: { value: exposure } },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform sampler2D uMap; uniform float uExposure; varying vec3 vDir;
+      void main(){
+        vec3 d = normalize(vDir);
+        vec2 uv = vec2(atan(d.z, d.x) * 0.15915494309189535 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.3183098861837907 + 0.5);
+        gl_FragColor = vec4(texture2D(uMap, uv).rgb * uExposure, 1.0);
+      }`,
+    side: THREE.BackSide, depthWrite: false,
+  });
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 24, 16), mat));
+  const pm = new THREE.PMREMGenerator(renderer);
+  const rt = pm.fromScene(envScene, 0.04);
+  pm.dispose();
+  envScene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  return rt.texture;
+}
+const skyLoader = new RGBELoader();
 for (const key of ['day', 'night']) {
-  skyLoader.loadAsync(`assets/sky/${key}.jpg`).then(tex => {
+  const cfg = SKY_HDR[key];
+  skyLoader.loadAsync(cfg.url).then(tex => {
     tex.mapping = THREE.EquirectangularReflectionMapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const pm = new THREE.PMREMGenerator(renderer);
-    SKY_ENV[key] = pm.fromEquirectangular(tex).texture;
-    pm.dispose();
+    SKY_ENV[key] = makeEnvFromHDR(tex, cfg.env);
     SKY_TEX[key] = tex;
     applySkyTextured();
   }).catch(err => {
-    console.warn(`实拍天空 ${key}.jpg 加载失败，回退程序化天空`, err);
+    console.warn(`实拍天空 ${key}.hdr 加载失败，回退程序化天空`, err);
     applySkyTextured();
   });
 }
@@ -3060,7 +3112,7 @@ const EAST_GATE_BLOCKS = [];
 }
 
 /* ============================================================
- * 6. 路灯 + 云
+ * 6. 路灯
  * ============================================================ */
 const lampGlowMats = [];
 {
@@ -3100,25 +3152,6 @@ const lampGlowMats = [];
     pl.position.set(WX(px), 14, WZ(py));
     scene.add(pl);
     window.__nightLights.push(pl);
-  }
-}
-
-const clouds = [];
-{
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, transparent: true, opacity: 0.7 });
-  for (let i = 0; i < 7; i++) {
-    const g = new THREE.Group();
-    const n = 3 + (i % 3);
-    for (let j = 0; j < n; j++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(3.6 + ((i * 3 + j * 7) % 4), 10, 8), mat);
-      m.scale.set(1.7, 0.42, 1.0);
-      m.position.set(j * 8 - n * 3, (j % 2) * 1.5, (j % 3) * 3 - 3);
-      g.add(m);
-    }
-    g.position.set(-320 + i * 92, 118 + (i % 3) * 12, -210 + ((i * 53) % 360));
-    g.userData.speed = 1.2 + (i % 4) * 0.5;
-    scene.add(g);
-    clouds.push(g);
   }
 }
 
@@ -3696,12 +3729,6 @@ function animate() {
     marker.scale.set(s, s, 1);
     marker.material.opacity = 0.55 + Math.sin(t * 3) * 0.25;
     marker.rotation.z = t * 0.4;
-  }
-
-  // 云漂移
-  for (const c of clouds) {
-    c.position.x += c.userData.speed * dt;
-    if (c.position.x > 380) c.position.x = -380;
   }
 
   if (!walkMode) {

@@ -1,0 +1,19 @@
+{
+  "name": "campus3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "data": "node scripts/build-data.mjs",
+    "copy-cesium": "node scripts/copy-cesium.mjs",
+    "dev": "npm run copy-cesium && vite",
+    "build": "npm run copy-cesium && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "cesium": "^1.148.1"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}

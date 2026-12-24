@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>茂名职业技术学院南校区 · 3D 校园导览</title>
+    <script>
+      window.CESIUM_BASE_URL = '/cesium/';
+    </script>
+  </head>
+  <body>
+    <div id="app">
+      <div id="cesiumContainer"></div>
+
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <div>
+            <h1>茂名职业技术学院南校区</h1>
+            <p>3D 校园导览</p>
+          </div>
+        </div>
+
+        <div class="search">
+          <input id="searchInput" type="search" placeholder="搜索建筑或场景：图书馆 / 饭堂 / 西湖" autocomplete="off" />
+          <ul id="searchResults" class="search-results" hidden></ul>
+        </div>
+      </header>
+
+      <aside id="infoPanel" class="info-panel" hidden>
+        <button type="button" id="infoClose" class="info-close" aria-label="关闭">×</button>
+        <div class="info-tag" id="infoTag">建筑</div>
+        <h2 id="infoName">—</h2>
+        <dl>
+          <div><dt>类型</dt><dd id="infoType">—</dd></div>
+          <div><dt>估算高度</dt><dd id="infoHeight">—</dd></div>
+          <div><dt>估算楼层</dt><dd id="infoLevels">—</dd></div>
+          <div><dt>坐标</dt><dd id="infoCoord">—</dd></div>
+          <div><dt>备注</dt><dd id="infoNote">—</dd></div>
+        </dl>
+      </aside>
+
+      <footer class="attribution">
+        纯离线 3D 校园模型 · 建筑与场景按校园导览图及卫星参考影像重建
+      </footer>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

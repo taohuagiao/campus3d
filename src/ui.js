@@ -56,11 +56,12 @@ export function createInfoPanel(viewer) {
     }
     for (const part of item.parts ?? [entity]) {
       if (!part.polygon) continue;
-      const isCorridor = part.properties?.kind?.getValue() === 'corridor';
+      const kind = part.properties?.kind?.getValue();
+      const isAttached = kind === 'corridor' || kind === 'stairs';
       const base = Cesium.Color.fromCssColorString(CATEGORY_COLORS[item.category] ?? CATEGORY_COLORS.other);
       const lit = on ? base.brighten(0.35, new Cesium.Color()) : base;
       part.polygon.material = lit.withAlpha(on ? 0.97 : 0.92);
-      part.polygon.outline = isCorridor ? on : true;
+      part.polygon.outline = isAttached ? on : true;
       part.polygon.outlineColor = on
         ? Cesium.Color.fromCssColorString('#ffd166')
         : Cesium.Color.WHITE.withAlpha(0.35);

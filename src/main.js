@@ -90,7 +90,7 @@ async function boot() {
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
     viewer.scene.requestRender();
-    console.info(`[campus3d] loaded ${items.length - scenes.length} buildings, ${corridors.length} corridors, ${scenes.length} scenes`);
+    console.info(`[campus3d] loaded ${items.length - scenes.length} buildings, ${corridors.length} attached parts, ${scenes.length} scenes`);
   } catch (err) {
     console.error('[campus3d] failed to load campus data', err);
     showFatal(`数据加载失败：${err.message}`);

@@ -4,3 +4,7 @@ public/cesium/
 .DS_Store
 
 *.bak.*
+
+annotated_numbers.png
+annotated_v2.png
+reference_clean.png

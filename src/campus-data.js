@@ -54,9 +54,9 @@ export async function loadCampus(viewer, url) {
     entity.polygon.extrudedHeight = height;
     entity.polygon.material = buildingColor(category);
 
-    if (kind === 'corridor') {
-      // Same material/height as the parent, without an outline so it reads as
-      // one continuous wing. UI highlighting re-enables the outline on select.
+    if (kind === 'corridor' || kind === 'stairs') {
+      // Same material as the parent, without an outline so it reads as one
+      // continuous wing/staircase. UI highlighting re-enables outline on select.
       entity.polygon.outline = false;
       corridors.push(entity);
       continue;

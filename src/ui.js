@@ -54,14 +54,23 @@ export function createInfoPanel(viewer) {
         : Cesium.Color.fromCssColorString(CATEGORY_COLORS.scene).withAlpha(0.95);
       return;
     }
-    for (const part of item.parts ?? [entity]) {
+    const parts = new Set(item.parts ?? [entity]);
+    if (item.kind === 'building' && entity.properties?.seamless?.getValue() === true) {
+      for (let i = 0; i < viewer.dataSources.length; i += 1) {
+        for (const part of viewer.dataSources.get(i).entities.values) {
+          if (part.polygon && part.properties?.seamless?.getValue() === true) parts.add(part);
+        }
+      }
+    }
+    for (const part of parts) {
       if (!part.polygon) continue;
       const kind = part.properties?.kind?.getValue();
       const isAttached = kind === 'corridor' || kind === 'stairs';
+      const seamless = part.properties?.seamless?.getValue() === true;
       const base = Cesium.Color.fromCssColorString(CATEGORY_COLORS[item.category] ?? CATEGORY_COLORS.other);
       const lit = on ? base.brighten(0.35, new Cesium.Color()) : base;
       part.polygon.material = lit.withAlpha(on ? 0.97 : 0.92);
-      part.polygon.outline = isAttached ? on : true;
+      part.polygon.outline = isAttached ? on : !seamless;
       part.polygon.outlineColor = on
         ? Cesium.Color.fromCssColorString('#ffd166')
         : Cesium.Color.WHITE.withAlpha(0.35);

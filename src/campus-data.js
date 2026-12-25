@@ -62,9 +62,12 @@ export async function loadCampus(viewer, url) {
       continue;
     }
 
-    entity.polygon.outline = true;
-    entity.polygon.outlineColor = Cesium.Color.WHITE.withAlpha(0.35);
-    entity.polygon.outlineWidth = 1;
+    const seamless = props.seamless?.getValue() === true;
+    entity.polygon.outline = !seamless;
+    if (!seamless) {
+      entity.polygon.outlineColor = Cesium.Color.WHITE.withAlpha(0.35);
+      entity.polygon.outlineWidth = 1;
+    }
     // GeoJsonDataSource splits a MultiPolygon into one entity per polygon;
     // keep the first part as the labelled feature and let collectItems merge parts.
     const id = props.id?.getValue() ?? '';

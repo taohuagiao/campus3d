@@ -86,7 +86,7 @@ export function createInfoPanel(viewer) {
     }
     const ring = entity.polygon?.hierarchy?.getValue(Cesium.JulianDate.now());
     const positions = ring?.positions ?? ring;
-    return positions?.[0];
+    return positions?.[0] ?? entity.position?.getValue(Cesium.JulianDate.now());
   }
 
   function show(item) {
@@ -122,7 +122,6 @@ export function createInfoPanel(viewer) {
 
   function flyTo(item) {
     show(item);
-    const entity = item.entity;
     if (item.kind === 'scene') {
       const position = itemPosition(item);
       if (position) {
@@ -134,7 +133,24 @@ export function createInfoPanel(viewer) {
       }
       return;
     }
-    viewer.flyTo(entity, {
+    let target = item.entity;
+    const group = item.entity.properties?.group?.getValue() ?? '';
+    if (group) {
+      for (let i = 0; i < viewer.dataSources.length; i += 1) {
+        for (const entity of viewer.dataSources.get(i).entities.values) {
+          if (
+            entity.polygon &&
+            entity.properties?.kind?.getValue() === 'group' &&
+            entity.properties?.group?.getValue() === group
+          ) {
+            target = entity;
+            break;
+          }
+        }
+        if (target !== item.entity) break;
+      }
+    }
+    viewer.flyTo(target, {
       duration: 1.1,
       offset: new Cesium.HeadingPitchRange(viewer.camera.heading, Cesium.Math.toRadians(-52), 420),
     });

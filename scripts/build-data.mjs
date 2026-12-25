@@ -84,10 +84,10 @@ const buildingGroups = {
 // 每个建筑由像素矩形并集 + 可选内院洞描述，自动合并为带洞 Polygon / MultiPolygon。
 const buildings = [
   // 教学楼（T1–T4）
-  ['1号教学楼', 'school', '教学楼', 5, 21, pxRects([[630, 474, 683, 517]]), 'T1，位于智慧广场南侧'],
-  ['2号教学楼', 'school', '教学楼', 5, 21, pxRects([[572, 545, 678, 579], [678, 537, 701, 569]]), 'T2'],
-  ['3号教学楼', 'school', '教学楼', 5, 21, pxRects([[571, 620, 677, 645], [677, 610, 696, 645]]), 'T3'],
-  ['4号教学楼', 'school', '教学楼', 5, 21, pxRects([[675, 658, 795, 699]]), 'T4，紧邻西湖'],
+  ['1号教学楼', 'school', '教学楼', 5, 21, pxRects([[630, 474, 686, 517]]), 'T1，位于智慧广场南侧'],
+  ['2号教学楼', 'school', '教学楼', 5, 21, pxRects([[572, 545, 686, 579]]), 'T2'],
+  ['3号教学楼', 'school', '教学楼', 5, 21, pxRects([[571, 620, 686, 645]]), 'T3'],
+  ['4号教学楼', 'school', '教学楼', 5, 21, pxRects([[670, 658, 795, 699]]), 'T4，紧邻西湖'],
   // 实训楼（6–11号）
   ['6号实训楼', 'lab', '实训楼', 5, 22, pxRects([[1281, 202, 1371, 283]], [[1306, 228, 1349, 259]]), 'T5，北门东侧'],
   ['7号实训楼', 'lab', '实训楼', 5, 22, pxRects([[1154, 192, 1264, 285]], [[1190, 216, 1247, 256]]), 'T6，北门东侧'],
@@ -123,7 +123,7 @@ const buildings = [
 // 连廊与台阶：与主楼同高的连廊并入所属建筑；绿色标注的二层台阶用逐级降低的
 // 阶梯状附属体表达。[targetBuildingId（1-based）, category, height, rects, kind?]
 const corridors = [
-  [1, 'school', 21, [pxBox(670, 510, 686, 664)]],
+  [1, 'school', 21, [pxBox(670, 474, 686, 699)]],
   [21, 'dorm', 22, [pxBox(571, 967, 587, 999)]],
   // 图书馆南侧二层台阶（绿线 973-1013 × 817-852）
   [25, 'venue', 4.5, [pxBox(973, 818, 1013, 825)], 'stairs'],
@@ -562,9 +562,17 @@ const ground = [
 ];
 
 const features = [];
+const groupDefs = new Map();
 
 buildings.forEach(([name, category, categoryLabel, levels, height, rects, note], i) => {
   const label = labelPositions[name] ?? centerOfLargestRect(rects);
+  const group = buildingGroups[name] ?? '';
+  if (group) {
+    if (!groupDefs.has(group)) {
+      groupDefs.set(group, { group, category, categoryLabel, height, rects: [] });
+    }
+    groupDefs.get(group).rects.push(...rects);
+  }
   features.push({
     type: 'Feature',
     id: i + 1,
@@ -579,8 +587,8 @@ buildings.forEach(([name, category, categoryLabel, levels, height, rects, note],
       labelLon: label[0],
       labelLat: label[1],
       note: note ?? '',
-      group: buildingGroups[name] ?? '',
-      seamless: Boolean(buildingGroups[name]),
+      group,
+      seamless: Boolean(group),
     },
     geometry: unionGeometry(rects),
   });
@@ -590,6 +598,7 @@ corridors.forEach(([target, category, height, rects, kind = 'corridor'], i) => {
   const targetIndex = target - 1;
   const targetName = buildings[targetIndex]?.[0] ?? '';
   const group = buildingGroups[targetName] ?? '';
+  if (group && groupDefs.has(group)) groupDefs.get(group).rects.push(...rects);
   features.push({
     type: 'Feature',
     id: buildings.length + i + 1,
@@ -639,7 +648,25 @@ ground.forEach((g, i) => {
   });
 });
 
+  for (const def of groupDefs.values()) {
+    features.push({
+      type: 'Feature',
+      id: features.length + 1,
+      properties: {
+        kind: 'group',
+        id: `group-${def.group}`,
+        name: '',
+        category: def.category,
+        categoryLabel: def.categoryLabel,
+        height: def.height,
+        group: def.group,
+        seamless: true,
+      },
+      geometry: unionGeometry(def.rects),
+    });
+  }
+
 await mkdir(dirname(OUT), { recursive: true });
 await writeFile(OUT, JSON.stringify({ type: 'FeatureCollection', features }), 'utf8');
 const stairCount = corridors.filter((c) => c[4] === 'stairs').length;
-console.log(`wrote ${features.length} features (${buildings.length} buildings, ${corridors.length - stairCount} corridors, ${stairCount} stair steps, ${scenes.length} scenes, ${ground.length} ground layers) -> ${OUT}`);
+console.log(`wrote ${features.length} features (${buildings.length} buildings, ${corridors.length - stairCount} corridors, ${stairCount} stair steps, ${groupDefs.size} merged groups, ${scenes.length} scenes, ${ground.length} ground layers) -> ${OUT}`);

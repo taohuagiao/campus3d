@@ -16,6 +16,8 @@ export async function loadCampus(viewer, url) {
   const buildings = [];
   const scenes = [];
   const corridors = [];
+  const groups = [];
+  const hitAreas = [];
   const seenBuildings = new Set();
 
   for (const entity of dataSource.entities.values) {
@@ -53,20 +55,37 @@ export async function loadCampus(viewer, url) {
     entity.polygon.height = 0;
     entity.polygon.extrudedHeight = height;
     entity.polygon.material = buildingColor(category);
+    const group = props.group?.getValue() ?? '';
+
+    if (kind === 'group') {
+      // Merged union footprint for a corridor-connected building group: one
+      // watertight extruded surface, so there are no internal seams.
+      entity.polygon.outline = false;
+      groups.push(entity);
+      continue;
+    }
 
     if (kind === 'corridor' || kind === 'stairs') {
       // Same material as the parent, without an outline so it reads as one
       // continuous wing/staircase. UI highlighting re-enables outline on select.
       entity.polygon.outline = false;
+      if (group) {
+        hitAreas.push({ group, targetId: props.targetId?.getValue() ?? '', area: captureArea(entity) });
+        entity.polygon = undefined;
+      }
       corridors.push(entity);
       continue;
     }
 
-    const seamless = props.seamless?.getValue() === true;
-    entity.polygon.outline = !seamless;
-    if (!seamless) {
-      entity.polygon.outlineColor = Cesium.Color.WHITE.withAlpha(0.35);
-      entity.polygon.outlineWidth = 1;
+    const seamless = Boolean(group) || props.seamless?.getValue() === true;
+    if (group) {
+      hitAreas.push({ group, targetId: props.id?.getValue() ?? '', area: captureArea(entity) });
+    } else {
+      entity.polygon.outline = !seamless;
+      if (!seamless) {
+        entity.polygon.outlineColor = Cesium.Color.WHITE.withAlpha(0.35);
+        entity.polygon.outlineWidth = 1;
+      }
     }
     // GeoJsonDataSource splits a MultiPolygon into one entity per polygon;
     // keep the first part as the labelled feature and let collectItems merge parts.
@@ -80,11 +99,52 @@ export async function loadCampus(viewer, url) {
     } else {
       entity.label = undefined;
     }
+    // Group members are drawn by the merged group footprint; keep only the
+    // metadata/label entity for search, info panel and label rendering.
+    if (group) entity.polygon = undefined;
     buildings.push(entity);
   }
 
   viewer.dataSources.add(dataSource);
-  return { dataSource, buildings, scenes, corridors };
+  return { dataSource, buildings, scenes, corridors, groups, hitAreas };
+}
+
+function captureArea(entity) {
+  const hierarchy = entity.polygon.hierarchy.getValue(Cesium.JulianDate.now());
+  const rings = [hierarchy, ...(hierarchy.holes ?? [])];
+  return rings.map((ring) => ring.positions.map((position) => {
+    const carto = Cesium.Cartographic.fromCartesian(position);
+    return [Cesium.Math.toDegrees(carto.longitude), Cesium.Math.toDegrees(carto.latitude)];
+  }));
+}
+
+const pointInRing = (ring, lon, lat) => {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) {
+      inside = !inside;
+    }
+  }
+  return inside;
+};
+
+/** Resolve a click on a merged group polygon to the original building/corridor id. */
+export function resolveGroupTarget(hitAreas, group, lon, lat) {
+  for (const entry of hitAreas) {
+    if (entry.group !== group) continue;
+    if (!pointInRing(entry.area[0], lon, lat)) continue;
+    let inHole = false;
+    for (let i = 1; i < entry.area.length; i += 1) {
+      if (pointInRing(entry.area[i], lon, lat)) {
+        inHole = true;
+        break;
+      }
+    }
+    if (!inHole) return entry.targetId;
+  }
+  return '';
 }
 
 function labelPosition(entity, props, height) {

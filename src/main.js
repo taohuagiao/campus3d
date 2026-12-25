@@ -2,7 +2,7 @@ import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './style.css';
 import * as Cesium from 'cesium';
 import { CAMPUS } from './config.js';
-import { loadCampus } from './campus-data.js';
+import { loadCampus, resolveGroupTarget } from './campus-data.js';
 import { collectItems, createInfoPanel, createSearch } from './ui.js';
 
 // 纯离线模型：不加载任何在线底图，也不依赖 Cesium ion token。
@@ -68,29 +68,52 @@ async function boot() {
   window.campus3d = { viewer };
 
   try {
-    const { buildings, scenes, corridors } = await loadCampus(viewer, '/data/campus.geojson');
+    const { buildings, scenes, corridors, groups, hitAreas } = await loadCampus(viewer, '/data/campus.geojson');
     const items = collectItems(buildings, scenes, corridors);
     const infoPanel = createInfoPanel(viewer);
     createSearch(items, infoPanel);
 
-    const itemOf = (picked) => {
+    const partSet = new Set(items.flatMap((it) => it.parts));
+
+    const itemOf = (picked, windowPosition) => {
       const entity = picked?.id;
-      return entity ? items.find((it) => it.parts.includes(entity)) ?? null : null;
+      if (!entity) return null;
+      const group = entity.properties?.group?.getValue() ?? '';
+      if (entity.properties?.kind?.getValue() === 'group' && group) {
+        const cartesian = viewer.scene.pickPositionSupported
+          ? viewer.scene.pickPosition(windowPosition)
+          : undefined;
+        const ground = cartesian ?? viewer.camera.pickEllipsoid(windowPosition, viewer.scene.globe.ellipsoid);
+        if (!ground) return null;
+        const carto = Cesium.Cartographic.fromCartesian(ground);
+        const targetId = resolveGroupTarget(
+          hitAreas,
+          group,
+          Cesium.Math.toDegrees(carto.longitude),
+          Cesium.Math.toDegrees(carto.latitude),
+        );
+        return items.find((it) => it.id === targetId) ?? null;
+      }
+      return items.find((it) => it.parts.includes(entity)) ?? null;
     };
 
     const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
     handler.setInputAction((click) => {
-      const item = itemOf(viewer.scene.pick(click.position));
+      const item = itemOf(viewer.scene.pick(click.position), click.position);
       infoPanel.show(item);
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
 
     handler.setInputAction((motion) => {
-      const item = itemOf(viewer.scene.pick(motion.endPosition));
-      viewer.scene.canvas.style.cursor = item ? 'pointer' : 'default';
+      const picked = viewer.scene.pick(motion.endPosition);
+      const entity = picked?.id;
+      const interactive = Boolean(entity) && (
+        entity.properties?.kind?.getValue() === 'group' || partSet.has(entity)
+      );
+      viewer.scene.canvas.style.cursor = interactive ? 'pointer' : 'default';
     }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
 
     viewer.scene.requestRender();
-    console.info(`[campus3d] loaded ${items.length - scenes.length} buildings, ${corridors.length} attached parts, ${scenes.length} scenes`);
+    console.info(`[campus3d] loaded ${items.length - scenes.length} buildings, ${corridors.length} attached parts, ${groups.length} merged groups, ${scenes.length} scenes`);
   } catch (err) {
     console.error('[campus3d] failed to load campus data', err);
     showFatal(`数据加载失败：${err.message}`);

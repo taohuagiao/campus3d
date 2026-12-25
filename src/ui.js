@@ -55,10 +55,11 @@ export function createInfoPanel(viewer) {
       return;
     }
     const parts = new Set(item.parts ?? [entity]);
-    if (item.kind === 'building' && entity.properties?.seamless?.getValue() === true) {
+    const group = entity.properties?.group?.getValue();
+    if (item.kind === 'building' && group) {
       for (let i = 0; i < viewer.dataSources.length; i += 1) {
         for (const part of viewer.dataSources.get(i).entities.values) {
-          if (part.polygon && part.properties?.seamless?.getValue() === true) parts.add(part);
+          if (part.polygon && part.properties?.group?.getValue() === group) parts.add(part);
         }
       }
     }

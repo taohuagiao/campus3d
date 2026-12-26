@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import { CATEGORY_COLORS, GROUND_STYLES } from './config.js';
 
-const buildingColor = (category, alpha = 0.92) =>
+const buildingColor = (category, alpha = 1) =>
   Cesium.Color.fromCssColorString(CATEGORY_COLORS[category] ?? CATEGORY_COLORS.other).withAlpha(alpha);
 
 const labelFont = '600 14px "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif';
